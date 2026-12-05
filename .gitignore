@@ -475,3 +475,5 @@ FodyWeavers.xsd
 # *.ipr
 
 **/*.Development.json
+
+/notifier.env

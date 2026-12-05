@@ -16,6 +16,7 @@ using YogurtTheCommunity.Scopes.Exceptions;
 using YogurtTheCommunity.Scopes.ExtraInfo;
 using YogurtTheCommunity.Services;
 using YogurtTheCommunity.Subscriptions;
+using YogurtTheCommunity.StoatNotifier;
 using YogurtTheCommunity.TitleGiver;
 using YogurtTheCommunity.Workers;
 
@@ -75,6 +76,16 @@ builder.Services.AddSingleton<TimingsManager>();
 builder.Services.AddSingleton<MessagesDataStorage>();
 
 builder.Services.Configure<DiscordNotifierOptions>(builder.Configuration.GetSection("DiscordNotifier"));
+
+#endregion
+
+#region StoatNotifier
+
+builder.Services.Configure<StoatNotifierOptions>(builder.Configuration.GetSection("StoatNotifier"));
+builder.Services.AddHttpClient(nameof(StoatWorker), client => client.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddSingleton<StoatTelegramReporter>();
+builder.Services.AddHostedService<StoatWorker>();
 
 #endregion
 

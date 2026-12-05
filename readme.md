@@ -61,3 +61,48 @@ Just start it via `docker compose up -d`
 
 ### Any other way
 Change `ConnectionStrings.Redis` field at `appsettings.json` to correct value and start app as you want.
+## Stoat voice notifications
+
+The worker uses the Stoat LiveKit gateway events. It was implemented against the
+Stoat v0.16.5 protocol. In your Stoat deployment directory, run
+`docker compose images api events voice-ingress` to check your image tags. It can send a Telegram message when someone joins a
+configured channel or starts sharing a screen. It also tracks departures,
+moves, and changes to the microphone and camera in a Telegram message that
+lists current participants. An empty channel's message expires after a delay.
+
+1. Sign in to your own Stoat web client. Open **User Settings → My Bots**,
+   create a bot, and open its settings.
+2. Select **Copy Token** and save the token locally. Use **Invite Bot** to add
+   the bot to your Stoat server and give its role **ViewChannel** on the voice
+   channels that you want to monitor. You can use the invite URL under your
+   instance's own hostname if your client opens another hostname.
+3. Copy the channel IDs from the web client's channel URLs or context menu.
+4. Create `notifier.env` alongside this repository's `docker-compose.yml`.
+   Supply the Stoat API base URL and the Telegram bot credentials and chat ID.
+
+```dotenv
+DiscordNotifier__Enabled=false
+ConnectionStrings__Redis=redis:6379
+Telegram__Token=telegram-bot-token
+StoatNotifier__Enabled=true
+StoatNotifier__ApiUrl=https://stoat.example.com/api
+StoatNotifier__Token=stoat-bot-token
+StoatNotifier__ChannelIds__0=01EXAMPLEVOICECHANNELID001
+StoatNotifier__TelegramTargetId=-1001234567890
+```
+
+Add `StoatNotifier__ChannelIds__1` and subsequent entries for more channels.
+Set `StoatNotifier__TelegramThreadId` for a forum topic. Set
+`StoatNotifier__NeedToPinMessage=true` if the Telegram bot can pin messages.
+Set `StoatNotifier__NotifyOnJoin=false`, `StoatNotifier__NotifyOnScreenShare=false`,
+or `StoatNotifier__ShowChannelStatus=false` to disable those features.
+`StoatNotifier__WaitBeforeStatusDelete` defaults to 60 seconds.
+
+Run `docker compose up -d --build` with Docker Compose 2.24 or newer. The
+notifier container must be able to reach the API and the WebSocket URL
+advertised at the API root, plus Telegram. If the advertised URL is
+inaccessible from its Docker network, set `StoatNotifier__WebSocketUrl`
+to the reachable gateway URL, typically `wss://stoat.example.com/ws`.
+Keep `notifier.env` local. If an existing DiscordNotifier already handles
+updates with the same Telegram bot token, enable Stoat in that process or use
+a separate Telegram bot token for the new deployment.
