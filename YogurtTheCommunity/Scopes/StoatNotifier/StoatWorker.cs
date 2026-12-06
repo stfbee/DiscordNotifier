@@ -19,7 +19,11 @@ public class StoatWorker(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!Options.Enabled) return;
+        if (!Options.Enabled)
+        {
+            logger.LogInformation("Stoat notifier is disabled (StoatNotifier.Enabled).");
+            return;
+        }
 
         var apiUrl = Options.ApiUrl.TrimEnd('/') + "/";
         if (!Uri.TryCreate(apiUrl, UriKind.Absolute, out var api) || api.Scheme is not ("https" or "http")
@@ -52,12 +56,14 @@ public class StoatWorker(
                     gateway = String(instance, "ws");
                 }
 
-                var socketUri = new UriBuilder(gateway);
-                if (socketUri.Scheme is not ("ws" or "wss"))
+                if (!Uri.TryCreate(gateway, UriKind.Absolute, out var gatewayUri)
+                    || gatewayUri.Scheme is not ("ws" or "wss"))
                 {
-                    throw new InvalidOperationException("Stoat gateway must use ws or wss.");
+                    throw new InvalidOperationException(
+                        "Stoat API did not provide a valid WebSocket URL. Check StoatNotifier.ApiUrl or WebSocketUrl.");
                 }
 
+                var socketUri = new UriBuilder(gatewayUri);
                 var query = socketUri.Query.TrimStart('?');
                 socketUri.Query = (query.Length > 0 ? query + "&" : "") + "version=1&format=json";
                 await Connect(http, socketUri.Uri, () => delay = TimeSpan.FromSeconds(2), stoppingToken);
@@ -82,6 +88,8 @@ public class StoatWorker(
         using var session = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         using var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
         connectTimeout.CancelAfter(TimeSpan.FromSeconds(20));
+        logger.LogInformation("Connecting to the Stoat gateway at {Host}:{Port}{Path}.",
+            gateway.Host, gateway.Port, gateway.AbsolutePath);
         await socket.ConnectAsync(gateway, connectTimeout.Token);
         await Send(socket, new { type = "Authenticate", token = Options.Token }, connectTimeout.Token);
 
@@ -101,7 +109,11 @@ public class StoatWorker(
                 do
                 {
                     frame = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), receiveTimeout.Token);
-                    if (frame.MessageType == WebSocketMessageType.Close) return;
+                    if (frame.MessageType == WebSocketMessageType.Close)
+                    {
+                        logger.LogWarning("Stoat gateway closed the WebSocket ({CloseStatus}).", frame.CloseStatus);
+                        return;
+                    }
                     if (frame.MessageType != WebSocketMessageType.Text || message.Length + frame.Count > 32 * 1024 * 1024)
                     {
                         throw new InvalidDataException("Invalid Stoat gateway JSON message.");
@@ -115,12 +127,26 @@ public class StoatWorker(
                 foreach (var item in Events(json.RootElement))
                 {
                     var type = String(item, "type");
-                    if (type is "Error" or "Logout")
+                    if (type == "Error")
                     {
-                        throw new InvalidOperationException($"Stoat gateway reported {type}.");
+                        var code = item.TryGetProperty("data", out var data) ? String(data, "type") : "";
+                        if (code.Length == 0) code = String(item, "error");
+
+                        throw new InvalidOperationException(code == "InvalidSession"
+                            ? "Stoat rejected the bot token (InvalidSession)."
+                            : "Stoat gateway returned an error.");
                     }
 
-                    if (type == "Ready")
+                    if (type == "Logout")
+                    {
+                        throw new InvalidOperationException("Stoat gateway logged the bot out.");
+                    }
+
+                    if (type == "Authenticated")
+                    {
+                        logger.LogInformation("Stoat bot authenticated.");
+                    }
+                    else if (type == "Ready")
                     {
                         await RestoreState(http, item, session.Token);
                         ready = true;
@@ -194,6 +220,9 @@ public class StoatWorker(
                 channel.Participants[String(participant, "id")] = VoiceState.From(participant);
             }
         }
+
+        logger.LogInformation("Stoat gateway is ready. The bot can see {VisibleChannelCount} of {ChannelCount} configured channels.",
+            channels.Count, Options.ChannelIds.Distinct().Count());
 
         foreach (var id in Options.ChannelIds.Distinct())
         {

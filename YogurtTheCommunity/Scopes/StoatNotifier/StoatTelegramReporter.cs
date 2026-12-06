@@ -15,16 +15,25 @@ public class StoatTelegramReporter(
     ITelegramBotClient telegram,
     ChannelsStateManager cards,
     MessagesDataStorage storage,
-    IBackgroundJobClient jobs)
+    IBackgroundJobClient jobs,
+    ILogger<StoatTelegramReporter> logger)
 {
     private readonly SemaphoreSlim gate = new(1);
     private StoatNotifierOptions Options => notifierOptions.Value;
     private long ChatId => telegramOptions.Value.TargetId;
     private int? ThreadId => telegramOptions.Value.ThreadId;
 
-    public Task Notify(string message, CancellationToken token) =>
-        telegram.SendMessage(ChatId, message, messageThreadId: ThreadId,
-            cancellationToken: token);
+    public async Task Notify(string message, CancellationToken token)
+    {
+        try
+        {
+            await telegram.SendMessage(ChatId, message, messageThreadId: ThreadId, cancellationToken: token);
+        }
+        catch (RequestException ex) when (!token.IsCancellationRequested)
+        {
+            LogTelegramFailure("send notification", ex);
+        }
+    }
 
     public async Task UpdateCard(string channelId, string name, string? description, int? limit,
         IReadOnlyCollection<string> participants, CancellationToken token)
@@ -57,6 +66,10 @@ public class StoatTelegramReporter(
                     TimeSpan.FromSeconds(Options.WaitBeforeStatusDelete));
                 await storage.SaveDeleteMessageJobId(key, generation);
             }
+        }
+        catch (RequestException ex) when (!token.IsCancellationRequested)
+        {
+            LogTelegramFailure("update channel status", ex);
         }
         finally
         {
@@ -94,6 +107,19 @@ public class StoatTelegramReporter(
         finally
         {
             gate.Release();
+        }
+    }
+
+    private void LogTelegramFailure(string operation, RequestException exception)
+    {
+        if (exception is ApiRequestException api)
+        {
+            logger.LogWarning("Stoat notifier could not {Operation} in Telegram (Bot API error {ErrorCode}).",
+                operation, api.ErrorCode);
+        }
+        else
+        {
+            logger.LogWarning("Stoat notifier could not {Operation} in Telegram (request failed).", operation);
         }
     }
 
