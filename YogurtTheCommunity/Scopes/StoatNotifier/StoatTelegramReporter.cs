@@ -5,11 +5,13 @@ using Microsoft.Extensions.Options;
 using Telegram.Bot;
 using Telegram.Bot.Exceptions;
 using YogurtTheCommunity.DiscordNotifier.Services;
+using YogurtTheCommunity.Options;
 
 namespace YogurtTheCommunity.StoatNotifier;
 
 public class StoatTelegramReporter(
     IOptions<StoatNotifierOptions> notifierOptions,
+    IOptions<TelegramOptions> telegramOptions,
     ITelegramBotClient telegram,
     ChannelsStateManager cards,
     MessagesDataStorage storage,
@@ -17,10 +19,11 @@ public class StoatTelegramReporter(
 {
     private readonly SemaphoreSlim gate = new(1);
     private StoatNotifierOptions Options => notifierOptions.Value;
-    private int? ThreadId => Options.TelegramThreadId is > 0 ? Options.TelegramThreadId : null;
+    private long ChatId => telegramOptions.Value.TargetId;
+    private int? ThreadId => telegramOptions.Value.ThreadId;
 
     public Task Notify(string message, CancellationToken token) =>
-        telegram.SendMessage(Options.TelegramTargetId, message, messageThreadId: ThreadId,
+        telegram.SendMessage(ChatId, message, messageThreadId: ThreadId,
             cancellationToken: token);
 
     public async Task UpdateCard(string channelId, string name, string? description, int? limit,
@@ -42,7 +45,7 @@ public class StoatTelegramReporter(
                 return;
             }
 
-            await cards.PublishChannelMessage(key, Options.TelegramTargetId, ThreadId,
+            await cards.PublishChannelMessage(key, ChatId, ThreadId,
                 Options.NeedToPinMessage, CardText(name, description, limit, participants),
                 replaceOnAnyEditError: false);
 
@@ -76,7 +79,7 @@ public class StoatTelegramReporter(
             {
                 try
                 {
-                    await telegram.DeleteMessage(Options.TelegramTargetId, messageId.Value);
+                    await telegram.DeleteMessage(ChatId, messageId.Value);
                 }
                 catch (ApiRequestException ex) when (ex.Message.Contains("message to delete not found"))
                 {
@@ -124,5 +127,5 @@ public class StoatTelegramReporter(
     }
 
     private string ChannelKey(string channelId) =>
-        $"stoat:{Options.TelegramTargetId}:{ThreadId}:{channelId}";
+        $"stoat:{ChatId}:{ThreadId}:{channelId}";
 }

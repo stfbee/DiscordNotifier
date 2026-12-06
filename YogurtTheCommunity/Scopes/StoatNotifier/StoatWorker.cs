@@ -2,11 +2,13 @@ using System.Net.WebSockets;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
+using YogurtTheCommunity.Options;
 
 namespace YogurtTheCommunity.StoatNotifier;
 
 public class StoatWorker(
     IOptions<StoatNotifierOptions> notifierOptions,
+    IOptions<TelegramOptions> telegramOptions,
     IHttpClientFactory httpClientFactory,
     StoatTelegramReporter reporter,
     ILogger<StoatWorker> logger) : BackgroundService
@@ -22,11 +24,16 @@ public class StoatWorker(
         var apiUrl = Options.ApiUrl.TrimEnd('/') + "/";
         if (!Uri.TryCreate(apiUrl, UriKind.Absolute, out var api) || api.Scheme is not ("https" or "http")
             || string.IsNullOrWhiteSpace(Options.Token) || Options.ChannelIds.Length == 0
-            || Options.ChannelIds.Any(string.IsNullOrWhiteSpace) || Options.TelegramTargetId == 0
+            || Options.ChannelIds.Any(string.IsNullOrWhiteSpace)
             || Options.WaitBeforeStatusDelete < 0)
         {
             throw new InvalidOperationException(
-                "Configure StoatNotifier ApiUrl, Token, ChannelIds and TelegramTargetId before enabling it.");
+                "Configure StoatNotifier ApiUrl, Token, ChannelIds and WaitBeforeStatusDelete before enabling it.");
+        }
+
+        if (telegramOptions.Value.TargetId == 0)
+        {
+            throw new InvalidOperationException("Configure Telegram.TargetId before enabling Stoat notifications.");
         }
 
         using var http = httpClientFactory.CreateClient(nameof(StoatWorker));

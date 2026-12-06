@@ -26,7 +26,18 @@ var multiplexer = ConnectionMultiplexer.Connect(builder.Configuration.GetConnect
 
 #region Default
 
-builder.Services.Configure<TelegramOptions>(builder.Configuration.GetSection("Telegram"));
+builder.Services.AddOptions<TelegramOptions>()
+    .Bind(builder.Configuration.GetSection("Telegram"))
+    .PostConfigure<IOptions<DiscordNotifierOptions>>((telegram, discord) =>
+    {
+        if (telegram.TargetId == 0)
+        {
+            telegram.TargetId = discord.Value.TelegramTargetId;
+            telegram.ThreadId = discord.Value.TelegramThreadId;
+        }
+
+        if (telegram.ThreadId is <= 0) telegram.ThreadId = null;
+    });
 builder.Services.Configure<MembersDefaultOptions>(builder.Configuration.GetSection("Members"));
 builder.Services.Configure<PermissionsOptions>(builder.Configuration.GetSection("Permissions"));
 

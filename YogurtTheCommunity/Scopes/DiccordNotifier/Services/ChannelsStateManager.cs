@@ -4,18 +4,20 @@ using Microsoft.Extensions.Options;
 using Telegram.Bot;
 using Telegram.Bot.Exceptions;
 using Telegram.Bot.Types.Enums;
+using YogurtTheCommunity.Options;
 
 namespace YogurtTheCommunity.DiscordNotifier.Services;
 
 public class ChannelsStateManager(
     ITelegramBotClient botClient,
     IOptions<DiscordNotifierOptions> notifierOptions,
+    IOptions<TelegramOptions> telegramOptions,
     IBackgroundJobClient jobs,
     MessagesDataStorage messagesDataStorage)
 {
-    private long ChatId => notifierOptions.Value.TelegramTargetId;
+    private long ChatId => telegramOptions.Value.TargetId;
 
-    private int? ThreadId => notifierOptions.Value.TelegramThreadId;
+    private int? ThreadId => telegramOptions.Value.ThreadId;
 
     private bool NeedToPinMessage => notifierOptions.Value.NeedToPinMessage;
 

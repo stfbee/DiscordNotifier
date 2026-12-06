@@ -2,17 +2,19 @@ using Discord.WebSocket;
 using Microsoft.Extensions.Options;
 using Telegram.Bot;
 using Telegram.Bot.Types.Enums;
+using YogurtTheCommunity.Options;
 
 namespace YogurtTheCommunity.DiscordNotifier.Services;
 
 public class EventManager(
     IOptions<DiscordNotifierOptions> notifierOptions,
+    IOptions<TelegramOptions> telegramOptions,
     ChannelsStateManager channelsStateManager,
     TimingsManager timingsManager,
     ITelegramBotClient telegramBotClient)
 {
-    private long ChatId => notifierOptions.Value.TelegramTargetId;
-    private int? ThreadId => notifierOptions.Value.TelegramThreadId;
+    private long ChatId => telegramOptions.Value.TargetId;
+    private int? ThreadId => telegramOptions.Value.ThreadId;
 
     public async Task LeftChannel(SocketUser user, SocketVoiceChannel voiceChannel)
     {

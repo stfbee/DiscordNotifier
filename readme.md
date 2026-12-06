@@ -25,7 +25,7 @@ Just a simple service for notifying about discord channel joins to Telegram
         "message_id": 69978,
         ...
         "chat": {
-          "id": -10101782938225, <--- This is TelegramTargetId
+          "id": -10101782938225, <--- This is Telegram.TargetId
           "title": "...",
         },
         "new_chat_participant": {
@@ -41,7 +41,7 @@ Just a simple service for notifying about discord channel joins to Telegram
       "message": {
         "message_id": ...,
         ...
-        "message_thread_id": 69979, <--- This is TelegramThreadId
+        "message_thread_id": 69979, <--- This is Telegram.ThreadId
         "forum_topic_created": {
           "name": "<Topic name>",
           ...
@@ -52,7 +52,11 @@ Just a simple service for notifying about discord channel joins to Telegram
   ]
 }
 ```
-8. Copypaste them to `appsettings.json`
+8. Set `Telegram.TargetId` and, for a forum topic, `Telegram.ThreadId` in
+   `appsettings.json`. Discord and Stoat share this destination. Existing
+   deployments can keep `DiscordNotifier.TelegramTargetId` and
+   `DiscordNotifier.TelegramThreadId`. Both workers use those values when
+   `Telegram.TargetId` is unset or zero.
 
 ## Deploy and run
 
@@ -78,8 +82,8 @@ lists current participants. An empty channel's message expires after a delay.
    instance's own hostname if your client opens another hostname.
 3. Copy the channel IDs from the web client's channel URLs or context menu.
 4. Edit the `StoatNotifier` section in the existing
-   `YogurtTheCommunity/appsettings.json`. Set your Telegram bot token in
-   `Telegram.Token`. Set `DiscordNotifier.Enabled` to `false` for a
+   `YogurtTheCommunity/appsettings.json`. Both workers use the same
+   `Telegram` settings above. Set `DiscordNotifier.Enabled` to `false` for a
    Stoat-only deployment. With the included Compose file,
    `ConnectionStrings.Redis` should point to `redis:6379`.
 
@@ -89,17 +93,15 @@ lists current participants. An empty channel's message expires after a delay.
     "Enabled": true,
     "ApiUrl": "https://stoat.example.com/api",
     "Token": "stoat-bot-token",
-    "ChannelIds": ["01EXAMPLEVOICECHANNELID001"],
-    "TelegramTargetId": -1001234567890
+    "ChannelIds": ["01EXAMPLEVOICECHANNELID001"]
   }
 }
 ```
 
 Add more entries to `ChannelIds` to watch more channels. Set
-`TelegramThreadId` in `StoatNotifier` for a forum topic and
-`NeedToPinMessage` to `true` if the Telegram bot can pin messages. Set
-`NotifyOnJoin`, `NotifyOnScreenShare`, or `ShowChannelStatus` to `false`
-to disable that feature. `WaitBeforeStatusDelete` defaults to 60 seconds.
+`NeedToPinMessage` in `StoatNotifier` to `true` if the Telegram bot can
+pin messages. Set `NotifyOnJoin`, `NotifyOnScreenShare`, or
+`ShowChannelStatus` to `false` to disable that feature. `WaitBeforeStatusDelete` defaults to 60 seconds.
 
 Run `docker compose up -d --build`. The notifier container must be able
 to reach the API, the WebSocket URL advertised at the API root, and Telegram.
@@ -109,6 +111,5 @@ If the advertised URL is unreachable from Docker, set
 
 Keep real tokens out of Git. You can supply them at runtime through
 `Telegram__Token` and `StoatNotifier__Token` if your deployment already
-injects environment variables. If an existing DiscordNotifier already
-handles updates with the same Telegram bot token, enable Stoat in that
-process or use a separate Telegram bot token for the new deployment.
+injects environment variables. To use both integrations, enable Discord
+and Stoat in the same deployment so one worker receives Telegram updates.
