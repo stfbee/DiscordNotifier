@@ -16,6 +16,7 @@ public class StoatWorker(
     private StoatNotifierOptions Options => notifierOptions.Value;
     private readonly Dictionary<string, JsonElement> users = new(StringComparer.Ordinal);
     private readonly Dictionary<string, VoiceChannel> channels = new(StringComparer.Ordinal);
+    private DateTimeOffset retryUserLookupAt;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -370,12 +371,36 @@ public class StoatWorker(
     {
         if (users.TryGetValue(id, out var cached)) return cached;
 
-        using var response = await http.GetAsync($"users/{Uri.EscapeDataString(id)}", token);
-        if (!response.IsSuccessStatusCode) return default;
+        if (DateTimeOffset.UtcNow < retryUserLookupAt) return default;
 
-        var user = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
-        users[id] = user;
-        return user;
+        using var lookup = CancellationTokenSource.CreateLinkedTokenSource(token);
+        lookup.CancelAfter(TimeSpan.FromSeconds(3));
+        try
+        {
+            using var response = await http.GetAsync($"users/{Uri.EscapeDataString(id)}",
+                HttpCompletionOption.ResponseHeadersRead, lookup.Token);
+            if (!response.IsSuccessStatusCode) return default;
+
+            var user = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: lookup.Token);
+            users[id] = user;
+            return user;
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested && lookup.IsCancellationRequested)
+        {
+            PauseUserLookups("timed out");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException)
+        {
+            PauseUserLookups(ex.GetType().Name);
+        }
+
+        return default;
+    }
+
+    private void PauseUserLookups(string reason)
+    {
+        retryUserLookupAt = DateTimeOffset.UtcNow.AddSeconds(15);
+        logger.LogWarning("Stoat user lookup failed ({Reason}). Using user IDs for uncached users for 15 seconds.", reason);
     }
 
     private static string DisplayName(JsonElement user, string fallback) =>
