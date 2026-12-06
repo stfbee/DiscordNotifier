@@ -4,9 +4,6 @@
     build:
       context: .
       dockerfile: YogurtTheCommunity/Dockerfile
-    env_file:
-      - path: ./notifier.env
-        required: false
 
   redis:
     image: "redis:alpine"
