@@ -4,18 +4,20 @@ using Microsoft.Extensions.Options;
 using Telegram.Bot;
 using Telegram.Bot.Exceptions;
 using Telegram.Bot.Types.Enums;
+using YogurtTheCommunity.Options;
 
 namespace YogurtTheCommunity.DiscordNotifier.Services;
 
 public class ChannelsStateManager(
     ITelegramBotClient botClient,
     IOptions<DiscordNotifierOptions> notifierOptions,
+    IOptions<TelegramOptions> telegramOptions,
     IBackgroundJobClient jobs,
     MessagesDataStorage messagesDataStorage)
 {
-    private long ChatId => notifierOptions.Value.TelegramTargetId;
+    private long ChatId => telegramOptions.Value.TargetId;
 
-    private int? ThreadId => notifierOptions.Value.TelegramThreadId;
+    private int? ThreadId => telegramOptions.Value.ThreadId;
 
     private bool NeedToPinMessage => notifierOptions.Value.NeedToPinMessage;
 
@@ -37,24 +39,9 @@ public class ChannelsStateManager(
         var channelStatus = voiceChannel.Status is null ? string.Empty : "\n" + voiceChannel.Status;
         var stateMessage = $"<b>{voiceChannel.Name}</b> {tags}{channelStatus}\n\n{users}";
 
-        var messageId = await messagesDataStorage.GetChannelStateMessage(channelId);
-
-        if (messageId.HasValue)
+        if (!await PublishChannelMessage(channelId.ToString(), ChatId, ThreadId, NeedToPinMessage, stateMessage))
         {
-            try
-            {
-                await botClient.EditMessageText(ChatId, messageId.Value, stateMessage, parseMode: ParseMode.Html);
-            }
-            catch (ApiRequestException ex) // we weren't able to edit, so send another one
-            {
-                if (ex.Message.Contains("not modified")) return;
-
-                await SendMessage();
-            }
-        }
-        else
-        {
-            await SendMessage();
+            return;
         }
 
         if (hasUsers)
@@ -68,32 +55,50 @@ public class ChannelsStateManager(
                 TimeSpan.FromSeconds(notifierOptions.Value.WaitBeforeStatusDelete)
             );
 
-            await messagesDataStorage.SaveDeleteMessageJobId(channelId, jobId);
+            await messagesDataStorage.SaveDeleteMessageJobId(channelId.ToString(), jobId);
         }
+    }
 
-        async Task SendMessage()
+    internal async Task<bool> PublishChannelMessage(
+        string channelKey, long chatId, int? threadId, bool pinMessage, string text, bool replaceOnAnyEditError = true)
+    {
+        var messageId = await messagesDataStorage.GetChannelStateMessage(channelKey);
+        if (messageId.HasValue)
         {
-            var message = await botClient.SendMessage(ChatId, stateMessage, parseMode: ParseMode.Html,
-                messageThreadId: ThreadId);
-
-            await messagesDataStorage.SetChannelStateMessage(channelId, message.MessageId);
-            if (NeedToPinMessage)
+            try
             {
-                await botClient.PinChatMessage(ChatId, message.MessageId);
+                await botClient.EditMessageText(chatId, messageId.Value, text, parseMode: ParseMode.Html);
+                return true;
+            }
+            catch (ApiRequestException ex)
+            {
+                if (ex.Message.Contains("not modified")) return false;
+                if (!replaceOnAnyEditError && !ex.Message.Contains("message to edit not found")) throw;
             }
         }
+
+        var message = await botClient.SendMessage(chatId, text, parseMode: ParseMode.Html,
+            messageThreadId: threadId);
+
+        await messagesDataStorage.SetChannelStateMessage(channelKey, message.MessageId);
+        if (pinMessage)
+        {
+            await botClient.PinChatMessage(chatId, message.MessageId);
+        }
+
+        return true;
     }
 
     public async Task DeleteChannelMessage(ulong channelId)
     {
-        var messageId = await messagesDataStorage.GetChannelStateMessage(channelId);
+        var messageId = await messagesDataStorage.GetChannelStateMessage(channelId.ToString());
 
         if (!messageId.HasValue) return;
 
         try
         {
             await botClient.DeleteMessage(ChatId, messageId.Value);
-            await messagesDataStorage.SetChannelStateMessage(channelId, null);
+            await messagesDataStorage.SetChannelStateMessage(channelId.ToString(), null);
         }
         catch
         {
@@ -103,7 +108,7 @@ public class ChannelsStateManager(
 
     public async Task CancelChannelMessageDelete(ulong channelId)
     {
-        var jobId = await messagesDataStorage.GetDeleteMessageJobId(channelId);
+        var jobId = await messagesDataStorage.GetDeleteMessageJobId(channelId.ToString());
 
         if (jobId is null) return;
 
