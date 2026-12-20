@@ -26,14 +26,13 @@ public class StoatWorker(
             return;
         }
 
-        var apiUrl = Options.ApiUrl.TrimEnd('/') + "/";
-        if (!Uri.TryCreate(apiUrl, UriKind.Absolute, out var api) || api.Scheme is not ("https" or "http")
-            || string.IsNullOrWhiteSpace(Options.Token) || Options.ChannelIds.Length == 0
+        var (api, configuredGateway) = Options.ResolveEndpoints();
+        if (string.IsNullOrWhiteSpace(Options.Token) || Options.ChannelIds.Length == 0
             || Options.ChannelIds.Any(string.IsNullOrWhiteSpace)
             || Options.WaitBeforeStatusDelete < 0 || Options.WaitBeforeNotificationDelete < 0)
         {
             throw new InvalidOperationException(
-                "Configure StoatNotifier ApiUrl and Token, at least one ChannelId, and non-negative deletion delays.");
+                "Configure StoatNotifier Token, at least one ChannelId, and non-negative deletion delays.");
         }
 
         if (telegramOptions.Value.TargetId == 0)
@@ -50,7 +49,7 @@ public class StoatWorker(
         {
             try
             {
-                var gateway = Options.WebSocketUrl;
+                var gateway = configuredGateway;
                 if (string.IsNullOrWhiteSpace(gateway))
                 {
                     var instance = await http.GetFromJsonAsync<JsonElement>("", stoppingToken);

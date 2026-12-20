@@ -91,7 +91,7 @@ lists current participants. An empty channel's message expires after a delay.
 {
   "StoatNotifier": {
     "Enabled": true,
-    "ApiUrl": "https://stoat.example.com/api",
+    "InstanceUrl": "https://stoat.example.com/",
     "Token": "stoat-bot-token",
     "ChannelIds": ["01EXAMPLEVOICECHANNELID001"]
   }
@@ -107,11 +107,15 @@ notifications stay in Telegram. It defaults to 60 seconds. Set it to
 `0` to keep those notifications. `WaitBeforeStatusDelete` controls the
 empty channel card and also defaults to 60 seconds.
 
-Run `docker compose up -d --build`. The notifier container must be able
-to reach the API, the WebSocket URL advertised at the API root, and Telegram.
-If the advertised URL is unreachable from Docker, set
-`StoatNotifier.WebSocketUrl` to the reachable gateway URL, typically
-`wss://stoat.example.com/ws`.
+Run `docker compose up -d --build`. With the standard self-hosted routes,
+`InstanceUrl` supplies both the API path `/api` and the WebSocket path `/ws`.
+In Portainer, pass the instance URL to the container as
+`StoatNotifier__InstanceUrl`.
+
+For a reverse proxy with custom routes, set `StoatNotifier.ApiUrl` or
+`StoatNotifier.WebSocketUrl` to override the corresponding default. With
+only `ApiUrl` configured, the bot reads the WebSocket URL from the API root.
+The container needs access to both endpoints and Telegram.
 
 Keep real tokens out of Git. You can supply them at runtime through
 `Telegram__Token` and `StoatNotifier__Token` if your deployment already
