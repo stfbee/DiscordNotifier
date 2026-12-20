@@ -65,6 +65,31 @@ Just start it via `docker compose up -d`
 
 ### Any other way
 Change `ConnectionStrings.Redis` field at `appsettings.json` to correct value and start app as you want.
+## Deploy through Portainer from Git
+
+Point the stack at this repository and use `docker-compose.yml` as its
+Compose path. Set the following values in **Environment variables** and
+redeploy the stack.
+
+```dotenv
+ConnectionStrings__Redis=redis:6379
+Telegram__Token=telegram-bot-token
+Telegram__TargetId=-1001234567890
+DiscordNotifier__Enabled=true
+DiscordNotifier__Token=discord-bot-token
+StoatNotifier__Enabled=true
+StoatNotifier__InstanceUrl=https://stoat.example.com/
+StoatNotifier__Token=stoat-bot-token
+StoatNotifier__ChannelIds__0=01EXAMPLEVOICECHANNELID001
+```
+
+Set `Telegram__ThreadId` for a forum topic. For a Stoat-only deployment
+set `DiscordNotifier__Enabled=false` and omit the Discord token. Set
+`StoatNotifier__ApiUrl` or `StoatNotifier__WebSocketUrl` only if you
+need custom routes. For additional monitored channels, add their indexed
+`StoatNotifier__ChannelIds__N` entries to the Compose environment list
+and to the stack variables. Keep real tokens in Portainer.
+
 ## Stoat voice notifications
 
 The worker uses the Stoat LiveKit gateway events. It was implemented against the

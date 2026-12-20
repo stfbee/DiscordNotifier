@@ -1,9 +1,24 @@
 ﻿services:
   yogurtthecommunity:
     image: yogurtthecommunity
+    pull_policy: build
     build:
       context: .
       dockerfile: YogurtTheCommunity/Dockerfile
+    # Resolve stack variables from Portainer. Omitted values leave appsettings.json in use.
+    environment:
+      - "ConnectionStrings__Redis${ConnectionStrings__Redis+=${ConnectionStrings__Redis-}}"
+      - "Telegram__Token${Telegram__Token+=${Telegram__Token-}}"
+      - "Telegram__TargetId${Telegram__TargetId+=${Telegram__TargetId-}}"
+      - "Telegram__ThreadId${Telegram__ThreadId+=${Telegram__ThreadId-}}"
+      - "DiscordNotifier__Enabled${DiscordNotifier__Enabled+=${DiscordNotifier__Enabled-}}"
+      - "DiscordNotifier__Token${DiscordNotifier__Token+=${DiscordNotifier__Token-}}"
+      - "StoatNotifier__Enabled${StoatNotifier__Enabled+=${StoatNotifier__Enabled-}}"
+      - "StoatNotifier__Token${StoatNotifier__Token+=${StoatNotifier__Token-}}"
+      - "StoatNotifier__InstanceUrl${StoatNotifier__InstanceUrl+=${StoatNotifier__InstanceUrl-}}"
+      - "StoatNotifier__ApiUrl${StoatNotifier__ApiUrl+=${StoatNotifier__ApiUrl-}}"
+      - "StoatNotifier__WebSocketUrl${StoatNotifier__WebSocketUrl+=${StoatNotifier__WebSocketUrl-}}"
+      - "StoatNotifier__ChannelIds__0${StoatNotifier__ChannelIds__0+=${StoatNotifier__ChannelIds__0-}}"
 
   redis:
     image: "redis:alpine"
