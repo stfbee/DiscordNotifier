@@ -27,7 +27,12 @@ public class StoatTelegramReporter(
     {
         try
         {
-            await telegram.SendMessage(ChatId, message, messageThreadId: ThreadId, cancellationToken: token);
+            var sent = await telegram.SendMessage(ChatId, message, messageThreadId: ThreadId, cancellationToken: token);
+            if (Options.WaitBeforeNotificationDelete > 0)
+            {
+                jobs.Schedule<StoatTelegramReporter>(reporter => reporter.DeleteTelegramMessage(sent.Chat.Id, sent.MessageId),
+                    TimeSpan.FromSeconds(Options.WaitBeforeNotificationDelete));
+            }
         }
         catch (RequestException ex) when (!token.IsCancellationRequested)
         {
@@ -90,15 +95,7 @@ public class StoatTelegramReporter(
             var messageId = await storage.GetChannelStateMessage(key);
             if (messageId.HasValue)
             {
-                try
-                {
-                    await telegram.DeleteMessage(ChatId, messageId.Value);
-                }
-                catch (ApiRequestException ex) when (ex.Message.Contains("message to delete not found"))
-                {
-                    // A moderator may have already removed the message.
-                }
-
+                await DeleteTelegramMessage(ChatId, messageId.Value);
                 await storage.SetChannelStateMessage(key, null);
             }
 
@@ -107,6 +104,18 @@ public class StoatTelegramReporter(
         finally
         {
             gate.Release();
+        }
+    }
+
+    public async Task DeleteTelegramMessage(long chatId, int messageId)
+    {
+        try
+        {
+            await telegram.DeleteMessage(chatId, messageId);
+        }
+        catch (ApiRequestException ex) when (ex.Message.Contains("message to delete not found"))
+        {
+            // A moderator or an earlier job may have already removed the message.
         }
     }
 

@@ -11,5 +11,6 @@ public class StoatNotifierOptions
     public bool NotifyOnScreenShare { get; set; } = true;
     public bool ShowChannelStatus { get; set; } = true;
     public bool NeedToPinMessage { get; set; }
+    public int WaitBeforeNotificationDelete { get; set; } = 60;
     public int WaitBeforeStatusDelete { get; set; } = 60;
 }

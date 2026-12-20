@@ -101,7 +101,11 @@ lists current participants. An empty channel's message expires after a delay.
 Add more entries to `ChannelIds` to watch more channels. Set
 `NeedToPinMessage` in `StoatNotifier` to `true` if the Telegram bot can
 pin messages. Set `NotifyOnJoin`, `NotifyOnScreenShare`, or
-`ShowChannelStatus` to `false` to disable that feature. `WaitBeforeStatusDelete` defaults to 60 seconds.
+`ShowChannelStatus` to `false` to disable that feature.
+`WaitBeforeNotificationDelete` sets how long join and screen-sharing
+notifications stay in Telegram. It defaults to 60 seconds. Set it to
+`0` to keep those notifications. `WaitBeforeStatusDelete` controls the
+empty channel card and also defaults to 60 seconds.
 
 Run `docker compose up -d --build`. The notifier container must be able
 to reach the API, the WebSocket URL advertised at the API root, and Telegram.

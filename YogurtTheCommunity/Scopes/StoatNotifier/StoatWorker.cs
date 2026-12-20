@@ -14,7 +14,7 @@ public class StoatWorker(
     ILogger<StoatWorker> logger) : BackgroundService
 {
     private StoatNotifierOptions Options => notifierOptions.Value;
-    private readonly Dictionary<string, JsonElement> users = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (JsonElement Profile, DateTimeOffset RefreshAt)> users = new(StringComparer.Ordinal);
     private readonly Dictionary<string, VoiceChannel> channels = new(StringComparer.Ordinal);
     private DateTimeOffset retryUserLookupAt;
 
@@ -30,10 +30,10 @@ public class StoatWorker(
         if (!Uri.TryCreate(apiUrl, UriKind.Absolute, out var api) || api.Scheme is not ("https" or "http")
             || string.IsNullOrWhiteSpace(Options.Token) || Options.ChannelIds.Length == 0
             || Options.ChannelIds.Any(string.IsNullOrWhiteSpace)
-            || Options.WaitBeforeStatusDelete < 0)
+            || Options.WaitBeforeStatusDelete < 0 || Options.WaitBeforeNotificationDelete < 0)
         {
             throw new InvalidOperationException(
-                "Configure StoatNotifier ApiUrl, Token, ChannelIds and WaitBeforeStatusDelete before enabling it.");
+                "Configure StoatNotifier ApiUrl and Token, at least one ChannelId, and non-negative deletion delays.");
         }
 
         if (telegramOptions.Value.TargetId == 0)
@@ -94,7 +94,6 @@ public class StoatWorker(
         await socket.ConnectAsync(gateway, connectTimeout.Token);
         await Send(socket, new { type = "Authenticate", token = Options.Token }, connectTimeout.Token);
 
-        users.Clear();
         channels.Clear();
         var ready = false;
         var heartbeat = Ping(socket, session);
@@ -195,11 +194,10 @@ public class StoatWorker(
             throw new InvalidDataException("Stoat Ready did not include voice_states. Check the backend version.");
         }
 
-        users.Clear();
         channels.Clear();
         foreach (var user in Array(payload, "users"))
         {
-            users[String(user, "_id")] = user.Clone();
+            CacheUser(String(user, "_id"), user.Clone());
         }
 
         foreach (var metadata in Array(payload, "channels"))
@@ -267,7 +265,7 @@ public class StoatWorker(
                 if (!previous.ScreenSharing && updated.ScreenSharing && Options.NotifyOnScreenShare)
                 {
                     var user = await GetUser(http, id, token);
-                    await reporter.Notify($"{DisplayName(user, id)} started sharing their screen in {channel.Name}", token);
+                    await reporter.Notify($"{DisplayName(user)} started sharing their screen in {channel.Name}", token);
                 }
 
                 await RefreshCard(http, channelId, channel, token);
@@ -305,14 +303,13 @@ public class StoatWorker(
                 }
                 break;
             case "UserUpdate":
-                if (!channels.Values.Any(channel => channel.Participants.ContainsKey(id)))
+                if (users.TryGetValue(id, out var previousUser))
                 {
-                    users.Remove(id);
-                    break;
+                    // Refresh the full record on demand and retain the last good name if the API is down.
+                    users[id] = (previousUser.Profile, DateTimeOffset.MinValue);
                 }
 
-                // Fetch the full user record so partial updates and cleared fields use the same path.
-                users.Remove(id);
+                if (!channels.Values.Any(channel => channel.Participants.ContainsKey(id))) break;
                 foreach (var (key, voice) in channels)
                 {
                     if (voice.Participants.ContainsKey(id)) await RefreshCard(http, key, voice, token);
@@ -333,7 +330,7 @@ public class StoatWorker(
         if (joined && Options.NotifyOnJoin)
         {
             var user = await GetUser(http, id, token);
-            await reporter.Notify($"{DisplayName(user, id)} joined {channel.Name}", token);
+            await reporter.Notify($"{DisplayName(user)} joined {channel.Name}", token);
         }
 
         await RefreshCard(http, channelId, channel, token);
@@ -360,7 +357,7 @@ public class StoatWorker(
                 + (user.ValueKind == JsonValueKind.Object && user.TryGetProperty("bot", out _) ? " 🤖" : "");
             var status = user.ValueKind == JsonValueKind.Object && user.TryGetProperty("status", out var value)
                 ? String(value, "text") : "";
-            var name = System.Net.WebUtility.HtmlEncode(DisplayName(user, userId));
+            var name = System.Net.WebUtility.HtmlEncode(DisplayName(user));
             rows.Add(name + flags + (status.Length == 0 ? "" : $" ({System.Net.WebUtility.HtmlEncode(status)})"));
         }
 
@@ -369,9 +366,9 @@ public class StoatWorker(
 
     private async Task<JsonElement> GetUser(HttpClient http, string id, CancellationToken token)
     {
-        if (users.TryGetValue(id, out var cached)) return cached;
-
-        if (DateTimeOffset.UtcNow < retryUserLookupAt) return default;
+        users.TryGetValue(id, out var cached);
+        var now = DateTimeOffset.UtcNow;
+        if (now < cached.RefreshAt || now < retryUserLookupAt) return cached.Profile;
 
         using var lookup = CancellationTokenSource.CreateLinkedTokenSource(token);
         lookup.CancelAfter(TimeSpan.FromSeconds(3));
@@ -379,10 +376,12 @@ public class StoatWorker(
         {
             using var response = await http.GetAsync($"users/{Uri.EscapeDataString(id)}",
                 HttpCompletionOption.ResponseHeadersRead, lookup.Token);
-            if (!response.IsSuccessStatusCode) return default;
+            if (!response.IsSuccessStatusCode) return cached.Profile;
 
             var user = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: lookup.Token);
-            users[id] = user;
+            if (UserName(user) is null) return cached.Profile;
+
+            CacheUser(id, user);
             return user;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested && lookup.IsCancellationRequested)
@@ -394,17 +393,29 @@ public class StoatWorker(
             PauseUserLookups(ex.GetType().Name);
         }
 
-        return default;
+        return cached.Profile;
+    }
+
+    private void CacheUser(string id, JsonElement user)
+    {
+        if (id.Length > 0 && UserName(user) is not null)
+            users[id] = (user, DateTimeOffset.UtcNow.AddMinutes(5));
     }
 
     private void PauseUserLookups(string reason)
     {
         retryUserLookupAt = DateTimeOffset.UtcNow.AddSeconds(15);
-        logger.LogWarning("Stoat user lookup failed ({Reason}). Using user IDs for uncached users for 15 seconds.", reason);
+        logger.LogWarning("Stoat user lookup failed ({Reason}). Using cached names where available for 15 seconds.", reason);
     }
 
-    private static string DisplayName(JsonElement user, string fallback) =>
-        String(user, "display_name", String(user, "username", fallback));
+    private static string DisplayName(JsonElement user) => UserName(user) ?? "Unknown Stoat user";
+
+    private static string? UserName(JsonElement user)
+    {
+        var name = String(user, "display_name");
+        if (string.IsNullOrWhiteSpace(name)) name = String(user, "username");
+        return string.IsNullOrWhiteSpace(name) ? null : name;
+    }
 
     private static string Description(JsonElement channel) => String(channel, "description");
 
