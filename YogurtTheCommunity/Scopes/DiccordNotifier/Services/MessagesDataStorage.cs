@@ -4,14 +4,14 @@ namespace YogurtTheCommunity.DiscordNotifier.Services;
 
 public class MessagesDataStorage(IConnectionMultiplexer redis)
 {
-    public async Task SaveDeleteMessageJobId(ulong channelId, string jobId)
+    public async Task SaveDeleteMessageJobId(string channelId, string? jobId)
     {
         var db = redis.GetDatabase();
 
         await db.StringSetAsync($"community:discord-notifier:job:delete-channel:{channelId}", jobId);
     }
 
-    public async Task<string?> GetDeleteMessageJobId(ulong channelId)
+    public async Task<string?> GetDeleteMessageJobId(string channelId)
     {
         var db = redis.GetDatabase();
         var res = await db.StringGetAsync($"community:discord-notifier:job:delete-channel:{channelId}");
@@ -21,7 +21,7 @@ public class MessagesDataStorage(IConnectionMultiplexer redis)
             : null;
     }
 
-    public async Task<int?> GetChannelStateMessage(ulong channelId)
+    public async Task<int?> GetChannelStateMessage(string channelId)
     {
         var db = redis.GetDatabase();
         var v = await db.StringGetAsync($"community:discord-notifier:msg:channel:{channelId}");
@@ -31,7 +31,7 @@ public class MessagesDataStorage(IConnectionMultiplexer redis)
             : null;
     }
 
-    public async Task SetChannelStateMessage(ulong channelId, int? messageId)
+    public async Task SetChannelStateMessage(string channelId, int? messageId)
     {
         var db = redis.GetDatabase();
         
