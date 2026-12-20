@@ -27,7 +27,7 @@ public class StoatTelegramReporter(
     {
         try
         {
-            var sent = await telegram.SendMessage(ChatId, message, messageThreadId: ThreadId, cancellationToken: token);
+            var sent = await telegram.SendMessage(ChatId, $"[Stoat] {message}", messageThreadId: ThreadId, cancellationToken: token);
             if (Options.WaitBeforeNotificationDelete > 0)
             {
                 jobs.Schedule<StoatTelegramReporter>(reporter => reporter.DeleteTelegramMessage(sent.Chat.Id, sent.MessageId),
@@ -137,7 +137,7 @@ public class StoatTelegramReporter(
     {
         const int maxCardLength = 4096;
         var count = limit is null ? "" : $" {participants.Count}/{limit}";
-        var text = new StringBuilder($"<b>{WebUtility.HtmlEncode(name)}</b>{count}");
+        var text = new StringBuilder($"[Stoat] <b>{WebUtility.HtmlEncode(name)}</b>{count}");
         var status = WebUtility.HtmlEncode(description);
         if (!string.IsNullOrWhiteSpace(status) && text.Length + status.Length < maxCardLength / 2)
         {

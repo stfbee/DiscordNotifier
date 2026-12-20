@@ -52,7 +52,7 @@ public class EventManager(
 
             await telegramBotClient.SendMessage(
                 ChatId,
-                $"<b>{user.Username}</b> started streaming inside <b>{voiceChannel.Name}</b>",
+                $"[Discord] <b>{user.Username}</b> started streaming inside <b>{voiceChannel.Name}</b>",
                 parseMode: ParseMode.Html,
                 messageThreadId: ThreadId
             );

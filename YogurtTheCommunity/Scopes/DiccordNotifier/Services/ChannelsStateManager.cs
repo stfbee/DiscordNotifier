@@ -37,7 +37,7 @@ public class ChannelsStateManager(
             : "Nobody here anymore...";
 
         var channelStatus = voiceChannel.Status is null ? string.Empty : "\n" + voiceChannel.Status;
-        var stateMessage = $"<b>{voiceChannel.Name}</b> {tags}{channelStatus}\n\n{users}";
+        var stateMessage = $"[Discord] <b>{voiceChannel.Name}</b> {tags}{channelStatus}\n\n{users}";
 
         if (!await PublishChannelMessage(channelId.ToString(), ChatId, ThreadId, NeedToPinMessage, stateMessage))
         {
